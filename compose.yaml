@@ -1,0 +1,35 @@
+services:
+  immich-memories:
+    image: immich-memories-cpu:2026.09.19-5
+    build:
+      context: .
+      dockerfile: Dockerfile
+      network: host
+    container_name: omen_immich_memories
+    user: "1000:1000"
+    cpus: 6.0
+    cpu_shares: 1536
+    mem_limit: 6g
+    mem_reservation: 1g
+    memswap_limit: 8g
+    environment:
+      TZ: America/Toronto
+      IMMICH_URL: http://192.168.0.39:2283/api
+      IMMICH_MEMORIES_API_KEY: ${IMMICH_MEMORIES_API_KEY:?set in .env}
+      IMMICH_MEMORIES_SCHEDULE_HOUR: "02"
+      IMMICH_MEMORIES_SCHEDULE_MINUTE: "00"
+      IMMICH_MEMORIES_RUN_ON_START: "false"
+      IMMICH_MEMORIES_FFMPEG_THREADS: "6"
+      IMMICH_MEMORIES_WORK_DIR: /work
+      IMMICH_MEMORIES_MUSIC_DIR: /music
+    volumes:
+      - ./work:/work
+      - ./music:/music:ro
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

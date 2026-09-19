@@ -1,0 +1,72 @@
+{
+  "golden-hour": {
+    "title": "Golden Hour",
+    "prompts": ["golden hour", "sunset", "warm light"],
+    "max_per_prompt": 16,
+    "asset_count": 30,
+    "seconds_per_asset": 4
+  },
+  "outside-days": {
+    "title": "Outside Days",
+    "prompts": ["hiking", "beach", "forest", "lake", "park", "snow"],
+    "max_per_prompt": 10,
+    "asset_count": 30,
+    "seconds_per_asset": 4
+  },
+  "kitchen-stories": {
+    "title": "Kitchen Stories",
+    "prompts": ["cooking", "food", "coffee", "restaurant", "table"],
+    "max_per_prompt": 12,
+    "asset_count": 30,
+    "seconds_per_asset": 4
+  },
+  "good-company": {
+    "title": "The Good Company",
+    "prompts": ["smiling", "laughing", "friends", "celebration"],
+    "max_per_prompt": 12,
+    "asset_count": 30,
+    "seconds_per_asset": 4
+  },
+  "small-wonders": {
+    "title": "Small Wonders",
+    "prompts": ["flowers", "pets", "art", "close up", "details"],
+    "max_per_prompt": 10,
+    "asset_count": 30,
+    "seconds_per_asset": 4
+  },
+  "night-lights": {
+    "title": "Night Lights",
+    "prompts": ["city at night", "concert", "fireworks", "neon", "campfire"],
+    "max_per_prompt": 12,
+    "asset_count": 30,
+    "seconds_per_asset": 5
+  },
+  "making-things": {
+    "title": "Making Things",
+    "prompts": ["building", "crafting", "drawing", "tools", "project"],
+    "max_per_prompt": 12,
+    "asset_count": 30,
+    "seconds_per_asset": 4
+  },
+  "wheels-and-wandering": {
+    "title": "Wheels & Wandering",
+    "prompts": ["road trip", "car", "train", "airport", "bicycle"],
+    "max_per_prompt": 12,
+    "asset_count": 30,
+    "seconds_per_asset": 4
+  },
+  "water-days": {
+    "title": "Water Days",
+    "prompts": ["waterfall", "ocean", "lake", "pool", "river"],
+    "max_per_prompt": 12,
+    "asset_count": 30,
+    "seconds_per_asset": 4
+  },
+  "everyday-rituals": {
+    "title": "Everyday Rituals",
+    "prompts": ["morning coffee", "reading", "family dinner", "walk", "home"],
+    "max_per_prompt": 12,
+    "asset_count": 30,
+    "seconds_per_asset": 4
+  }
+}
