@@ -350,27 +350,21 @@ def slideshow_filter(count, duration, width, height, frame_rate):
     duration = float(duration)
     fade = crossfade_seconds(duration) if count > 1 else 0
     total = count * duration
-    filters = [
-        f"color=c=black:s={width}x{height}:r={frame_rate}:d={format_seconds(total)},format=yuv420p[base]",
-    ]
-    for index in range(count):
-        steps = ["format=yuva420p"]
-        if index > 0 and fade > 0:
-            steps.append(f"fade=t=in:st=0:d={format_seconds(fade)}:alpha=1")
-        offset = format_seconds(index * duration)
-        steps.append(f"setpts=PTS-STARTPTS+{offset}/TB")
-        filters.append(f"[{index}]{','.join(steps)}[img{index}]")
-
-    previous = "base"
-    for index in range(count):
-        start = index * duration
-        end = total if index == count - 1 else start + still_hold(index, count, duration, fade)
-        output = "slides" if index == count - 1 else f"mix{index}"
-        filters.append(
-            f"[{previous}][img{index}]overlay=eof_action=pass:"
-            f"enable='between(t,{format_seconds(start)},{format_seconds(end)})'[{output}]"
-        )
-        previous = output
+    # xfade reads two stills at a time. Shifting every still onto one timeline
+    # with overlay made ffmpeg buffer the whole video and get killed.
+    filters = [f"[{index}]format=yuv420p,fps={frame_rate},setsar=1[n{index}]" for index in range(count)]
+    if count == 1:
+        slides = "n0"
+    else:
+        current = "n0"
+        for index in range(1, count):
+            out = "slides" if index == count - 1 else f"x{index}"
+            filters.append(
+                f"[{current}][n{index}]xfade=transition=fade:duration={format_seconds(fade)}:"
+                f"offset={format_seconds(index * duration)}[{out}]"
+            )
+            current = out
+        slides = "slides"
 
     outline = PROGRESS_LINE_OUTLINE
     line = PROGRESS_LINE_HEIGHT
@@ -378,7 +372,7 @@ def slideshow_filter(count, duration, width, height, frame_rate):
     filters.append(progress_line("shadow", "black", 180, width, shadow_height, frame_rate, total, duration))
     filters.append(progress_line("bar", "white", 255, width, line, frame_rate, total, duration))
     filters.append(
-        f"[slides][shadow]overlay=x=0:y={height - shadow_height}:eof_action=pass[shaded]"
+        f"[{slides}][shadow]overlay=x=0:y={height - shadow_height}:eof_action=pass[shaded]"
     )
     filters.append(
         f"[shaded][bar]overlay=x=0:y={height - shadow_height + outline}:eof_action=pass,format=yuv420p[vout]"
