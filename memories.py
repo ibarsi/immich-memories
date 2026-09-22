@@ -26,6 +26,15 @@ MEMORY_GENERATED_TAG = "Memory: Generated"
 MEMORY_GENERATED_ALBUM = "Memories — Generated"
 FFMPEG_THREADS = os.environ.get("IMMICH_MEMORIES_FFMPEG_THREADS", "2")
 SELECTION_HISTORY_PATH = WORK_DIR / "history" / "used-assets.json"
+# 9:16, so a phone held upright fills the screen. One file has one shape:
+# turning the phone sideways letterboxes this video, the same way the old
+# landscape file letterboxed portrait viewing.
+OUTPUT_WIDTH = 2160
+OUTPUT_HEIGHT = 3840
+OUTPUT_FRAME_RATE = 30
+TRANSITION_SECONDS = 0.8
+PROGRESS_LINE_HEIGHT = 6
+PROGRESS_LINE_OUTLINE = 2
 
 
 def request(path, *, method="GET", payload=None, headers=None):
@@ -222,16 +231,55 @@ def download_original(asset_id, destination_dir, index):
     return destination
 
 
+def display_size(source_path):
+    info = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=width,height:stream_side_data=rotation:stream_tags=rotate",
+        "-of", "json", str(source_path),
+    ], text=True))
+    stream = info["streams"][0]
+    width = int(stream["width"])
+    height = int(stream["height"])
+    rotation = 0
+    for side in stream.get("side_data_list") or []:
+        if "rotation" in side:
+            rotation = int(round(float(side["rotation"])))
+    tag = (stream.get("tags") or {}).get("rotate")
+    if tag is not None:
+        rotation = int(round(float(tag)))
+    if abs(rotation) % 180 == 90:
+        width, height = height, width
+    return width, height
+
+
 def normalize_source(source_path, frame_path):
     if source_path.suffix == ".heic":
         converted_path = source_path.with_suffix(".png")
         subprocess.run(["heif-convert", str(source_path), str(converted_path)], check=True)
         source_path = converted_path
-    subprocess.run([
-        "ffmpeg", "-y", "-i", str(source_path), "-frames:v", "1",
-        "-vf", "scale=3840:2160:force_original_aspect_ratio=decrease:flags=lanczos,pad=3840:2160:(ow-iw)/2:(oh-ih)/2",
-        "-q:v", "2", str(frame_path),
-    ], check=True)
+    # Portrait stills are cropped to fill the tall frame. Landscape stills stay
+    # whole, with a blurred copy behind them instead of black bars.
+    source_width, source_height = display_size(source_path)
+    if source_width <= source_height:
+        subprocess.run([
+            "ffmpeg", "-y", "-i", str(source_path), "-frames:v", "1",
+            "-vf", (
+                f"scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT},setsar=1"
+            ),
+            "-q:v", "2", str(frame_path),
+        ], check=True)
+    else:
+        subprocess.run([
+            "ffmpeg", "-y", "-i", str(source_path), "-frames:v", "1",
+            "-filter_complex", (
+                f"[0]scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT},gblur=sigma=28[bg];"
+                f"[0]scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease:flags=lanczos[fg];"
+                f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1"
+            ),
+            "-q:v", "2", str(frame_path),
+        ], check=True)
     if source_path.suffix == ".png" and source_path.name.startswith("0"):
         source_path.unlink(missing_ok=True)
 
@@ -273,6 +321,101 @@ def multipart_upload(video_path):
         return json.loads(response.read())
 
 
+def format_seconds(value):
+    return f"{float(value):.3f}".rstrip("0").rstrip(".")
+
+
+def crossfade_seconds(duration):
+    return min(TRANSITION_SECONDS, float(duration) / 4)
+
+
+def still_hold(index, count, duration, fade):
+    # The last still ends with the video. Every earlier still stays up through the next dissolve.
+    if fade <= 0 or index == count - 1:
+        return duration
+    return duration + fade
+
+
+def progress_line(label, color, alpha, width, height, frame_rate, total, duration):
+    # drawbox cannot track playback time: in that filter, t is the stroke thickness.
+    held = format_seconds(duration)
+    return (
+        f"color=c={color}:s={width}x{height}:r={frame_rate}:d={format_seconds(total)},format=yuva420p,"
+        f"geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':"
+        f"a='if(lte(X,W*mod(T,{held})/{held}),{alpha},0)'[{label}]"
+    )
+
+
+def slideshow_filter(count, duration, width, height, frame_rate):
+    duration = float(duration)
+    fade = crossfade_seconds(duration) if count > 1 else 0
+    total = count * duration
+    filters = [
+        f"color=c=black:s={width}x{height}:r={frame_rate}:d={format_seconds(total)},format=yuv420p[base]",
+    ]
+    for index in range(count):
+        steps = ["format=yuva420p"]
+        if index > 0 and fade > 0:
+            steps.append(f"fade=t=in:st=0:d={format_seconds(fade)}:alpha=1")
+        offset = format_seconds(index * duration)
+        steps.append(f"setpts=PTS-STARTPTS+{offset}/TB")
+        filters.append(f"[{index}]{','.join(steps)}[img{index}]")
+
+    previous = "base"
+    for index in range(count):
+        start = index * duration
+        end = total if index == count - 1 else start + still_hold(index, count, duration, fade)
+        output = "slides" if index == count - 1 else f"mix{index}"
+        filters.append(
+            f"[{previous}][img{index}]overlay=eof_action=pass:"
+            f"enable='between(t,{format_seconds(start)},{format_seconds(end)})'[{output}]"
+        )
+        previous = output
+
+    outline = PROGRESS_LINE_OUTLINE
+    line = PROGRESS_LINE_HEIGHT
+    shadow_height = line + outline * 2
+    filters.append(progress_line("shadow", "black", 180, width, shadow_height, frame_rate, total, duration))
+    filters.append(progress_line("bar", "white", 255, width, line, frame_rate, total, duration))
+    filters.append(
+        f"[slides][shadow]overlay=x=0:y={height - shadow_height}:eof_action=pass[shaded]"
+    )
+    filters.append(
+        f"[shaded][bar]overlay=x=0:y={height - shadow_height + outline}:eof_action=pass,format=yuv420p[vout]"
+    )
+    return ";".join(filters)
+
+
+def render_slideshow(image_paths, video_path, duration, soundtrack, *, width=OUTPUT_WIDTH, height=OUTPUT_HEIGHT, frame_rate=OUTPUT_FRAME_RATE):
+    count = len(image_paths)
+    if count == 0:
+        raise RuntimeError("slideshow has no frames")
+    duration = float(duration)
+    fade = crossfade_seconds(duration) if count > 1 else 0
+    command = ["ffmpeg", "-y"]
+    for index, path in enumerate(image_paths):
+        command.extend([
+            "-loop", "1", "-t", format_seconds(still_hold(index, count, duration, fade)),
+            "-i", str(path),
+        ])
+    if soundtrack:
+        command.extend(["-stream_loop", "-1", "-i", str(soundtrack)])
+    command.extend([
+        "-filter_complex", slideshow_filter(count, duration, width, height, frame_rate),
+        "-map", "[vout]",
+        "-r", str(frame_rate),
+        "-c:v", "libx264",
+        "-threads", FFMPEG_THREADS,
+        "-preset", "slow",
+        "-crf", "17",
+        "-movflags", "+faststart",
+    ])
+    if soundtrack:
+        command.extend(["-map", f"{count}:a", "-shortest", "-c:a", "aac", "-b:a", "192k"])
+    command.append(str(video_path))
+    subprocess.run(command, check=True)
+
+
 def render(manifest_path):
     manifest = json.loads(Path(manifest_path).read_text())
     validate_render_access(manifest)
@@ -293,22 +436,13 @@ def render(manifest_path):
             normalize_source(original_path, frame_path)
             original_path.unlink(missing_ok=True)
             image_paths.append(frame_path)
-        duration = manifest["seconds_per_asset"]
-        command = [
-            "ffmpeg", "-y", "-framerate", f"1/{duration}", "-start_number", "1",
-            "-i", str(frames_dir / "%03d.jpg"),
-        ]
         soundtrack = pick_soundtrack()
-        if soundtrack:
-            command.extend(["-stream_loop", "-1", "-i", str(soundtrack)])
-        command.extend([
-            "-vf", "format=yuv420p",
-            "-r", "30", "-c:v", "libx264", "-threads", FFMPEG_THREADS, "-preset", "slow", "-crf", "17", "-movflags", "+faststart",
-        ])
-        if soundtrack:
-            command.extend(["-shortest", "-c:a", "aac", "-b:a", "192k"])
-        command.append(str(video_path))
-        subprocess.run(command, check=True)
+        render_slideshow(
+            image_paths,
+            video_path,
+            manifest["seconds_per_asset"],
+            soundtrack,
+        )
     uploaded = multipart_upload(video_path)
     tag_generated_asset(uploaded["id"], tag_ids)
     generated_album = get_or_create_album(
