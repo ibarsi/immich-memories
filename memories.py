@@ -329,55 +329,54 @@ def crossfade_seconds(duration):
     return min(TRANSITION_SECONDS, float(duration) / 4)
 
 
-def still_hold(index, count, duration, fade):
-    # The last still ends with the video. Every earlier still stays up through the next dissolve.
-    if fade <= 0 or index == count - 1:
-        return duration
-    return duration + fade
-
-
-def progress_line(label, color, alpha, width, height, frame_rate, total, duration):
+def progress_line(label, color, alpha, width, height, frame_rate, length, duration, start):
     # drawbox cannot track playback time: in that filter, t is the stroke thickness.
+    # start is how far into this photo the segment begins, so the line keeps moving through a dissolve.
     held = format_seconds(duration)
+    begun = format_seconds(start)
     return (
-        f"color=c={color}:s={width}x{height}:r={frame_rate}:d={format_seconds(total)},format=yuva420p,"
+        f"color=c={color}:s={width}x{height}:r={frame_rate}:d={format_seconds(length)},format=yuva420p,"
         f"geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':"
-        f"a='if(lte(X,W*mod(T,{held})/{held}),{alpha},0)'[{label}]"
+        f"a='if(lte(X,W*min(T+{begun},{held})/{held}),{alpha},0)'[{label}]"
     )
 
 
-def slideshow_filter(count, duration, width, height, frame_rate):
-    duration = float(duration)
-    fade = crossfade_seconds(duration) if count > 1 else 0
-    total = count * duration
-    # xfade reads two stills at a time. Shifting every still onto one timeline
-    # with overlay made ffmpeg buffer the whole video and get killed.
-    filters = [f"[{index}]format=yuv420p,fps={frame_rate},setsar=1[n{index}]" for index in range(count)]
-    if count == 1:
-        slides = "n0"
+def segment_filter(kind, length, duration, start, width, height, frame_rate, fade):
+    # One short clip per step. A single graph of every photo buffers the whole
+    # movie and the worker kills it.
+    if kind == "fade":
+        head = (
+            f"[0]format=yuv420p,fps={frame_rate},setsar=1[a];"
+            f"[1]format=yuv420p,fps={frame_rate},setsar=1[b];"
+            f"[a][b]xfade=transition=fade:duration={format_seconds(fade)}:offset=0[slides]"
+        )
     else:
-        current = "n0"
-        for index in range(1, count):
-            out = "slides" if index == count - 1 else f"x{index}"
-            filters.append(
-                f"[{current}][n{index}]xfade=transition=fade:duration={format_seconds(fade)}:"
-                f"offset={format_seconds(index * duration)}[{out}]"
-            )
-            current = out
-        slides = "slides"
-
+        head = f"[0]format=yuv420p,fps={frame_rate},setsar=1[slides]"
     outline = PROGRESS_LINE_OUTLINE
     line = PROGRESS_LINE_HEIGHT
     shadow_height = line + outline * 2
-    filters.append(progress_line("shadow", "black", 180, width, shadow_height, frame_rate, total, duration))
-    filters.append(progress_line("bar", "white", 255, width, line, frame_rate, total, duration))
-    filters.append(
-        f"[{slides}][shadow]overlay=x=0:y={height - shadow_height}:eof_action=pass[shaded]"
-    )
-    filters.append(
-        f"[shaded][bar]overlay=x=0:y={height - shadow_height + outline}:eof_action=pass,format=yuv420p[vout]"
-    )
-    return ";".join(filters)
+    return ";".join([
+        head,
+        progress_line("shadow", "black", 180, width, shadow_height, frame_rate, length, duration, start),
+        progress_line("bar", "white", 255, width, line, frame_rate, length, duration, start),
+        f"[slides][shadow]overlay=x=0:y={height - shadow_height}:eof_action=pass[shaded]",
+        f"[shaded][bar]overlay=x=0:y={height - shadow_height + outline}:eof_action=pass,format=yuv420p[vout]",
+    ])
+
+
+def encode_segment(command, output, length, frame_rate):
+    command.extend([
+        "-map", "[vout]",
+        "-r", str(frame_rate),
+        "-c:v", "libx264",
+        "-threads", FFMPEG_THREADS,
+        "-preset", "slow",
+        "-crf", "17",
+        "-pix_fmt", "yuv420p",
+        "-t", format_seconds(length),
+        str(output),
+    ])
+    subprocess.run(command, check=True)
 
 
 def render_slideshow(image_paths, video_path, duration, soundtrack, *, width=OUTPUT_WIDTH, height=OUTPUT_HEIGHT, frame_rate=OUTPUT_FRAME_RATE):
@@ -386,28 +385,43 @@ def render_slideshow(image_paths, video_path, duration, soundtrack, *, width=OUT
         raise RuntimeError("slideshow has no frames")
     duration = float(duration)
     fade = crossfade_seconds(duration) if count > 1 else 0
-    command = ["ffmpeg", "-y"]
-    for index, path in enumerate(image_paths):
-        command.extend([
-            "-loop", "1", "-t", format_seconds(still_hold(index, count, duration, fade)),
-            "-i", str(path),
-        ])
-    if soundtrack:
-        command.extend(["-stream_loop", "-1", "-i", str(soundtrack)])
-    command.extend([
-        "-filter_complex", slideshow_filter(count, duration, width, height, frame_rate),
-        "-map", "[vout]",
-        "-r", str(frame_rate),
-        "-c:v", "libx264",
-        "-threads", FFMPEG_THREADS,
-        "-preset", "slow",
-        "-crf", "17",
-        "-movflags", "+faststart",
-    ])
-    if soundtrack:
-        command.extend(["-map", f"{count}:a", "-shortest", "-c:a", "aac", "-b:a", "192k"])
-    command.append(str(video_path))
-    subprocess.run(command, check=True)
+    video_path = Path(video_path)
+    with tempfile.TemporaryDirectory(prefix="immich-memories-segments-", dir=video_path.parent) as segment_dir_name:
+        segment_dir = Path(segment_dir_name)
+        segments = []
+        for index, path in enumerate(image_paths):
+            has_next = fade > 0 and index < count - 1
+            hold = duration - fade if has_next else duration
+            hold_path = segment_dir / f"{index:03d}-hold.mp4"
+            encode_segment([
+                "ffmpeg", "-y", "-loop", "1", "-t", format_seconds(hold + 0.2), "-i", str(path),
+                "-filter_complex", segment_filter("hold", hold, duration, 0, width, height, frame_rate, fade),
+            ], hold_path, hold, frame_rate)
+            segments.append(hold_path)
+            if not has_next:
+                continue
+            fade_path = segment_dir / f"{index:03d}-fade.mp4"
+            encode_segment([
+                "ffmpeg", "-y",
+                "-loop", "1", "-t", format_seconds(fade + 0.2), "-i", str(path),
+                "-loop", "1", "-t", format_seconds(fade + 0.2), "-i", str(image_paths[index + 1]),
+                "-filter_complex", segment_filter("fade", fade, duration, hold, width, height, frame_rate, fade),
+            ], fade_path, fade, frame_rate)
+            segments.append(fade_path)
+        concat_list = segment_dir / "segments.txt"
+        concat_list.write_text("".join(f"file '{path.as_posix()}'\n" for path in segments))
+        silent_path = video_path if not soundtrack else segment_dir / "silent.mp4"
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+            "-c", "copy", "-movflags", "+faststart", str(silent_path),
+        ], check=True)
+        if soundtrack:
+            subprocess.run([
+                "ffmpeg", "-y", "-i", str(silent_path), "-stream_loop", "-1", "-i", str(soundtrack),
+                "-map", "0:v", "-map", "1:a", "-shortest",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                str(video_path),
+            ], check=True)
 
 
 def render(manifest_path):
