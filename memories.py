@@ -35,6 +35,13 @@ OUTPUT_FRAME_RATE = 30
 TRANSITION_SECONDS = 0.8
 PROGRESS_LINE_HEIGHT = 6
 PROGRESS_LINE_OUTLINE = 2
+# Smart search ranks every asset by similarity, so deep pages drift off-theme.
+# ponytail: fixed depth cap; tune per theme if a prompt goes stale early.
+MAX_SEARCH_PAGES = 10
+
+
+class NotEnoughAssets(RuntimeError):
+    pass
 
 
 def request(path, *, method="GET", payload=None, headers=None):
@@ -58,11 +65,11 @@ def json_request(path, *, method="GET", payload=None):
     return json.loads(content)
 
 
-def search(prompt, limit):
+def search(prompt, limit, page=1):
     result = json_request(
         "/search/smart",
         method="POST",
-        payload={"query": prompt, "page": 1, "size": limit, "withExif": True},
+        payload={"query": prompt, "page": page, "size": limit, "withExif": True},
     )
     if isinstance(result, dict):
         assets = result.get("assets", result)
@@ -106,15 +113,24 @@ def record_used_asset_ids(asset_ids):
 def choose_assets(theme, excluded_ids):
     candidates = []
     seen = set()
+    limit = theme["max_per_prompt"]
     for prompt in theme["prompts"]:
-        for asset in search(prompt, theme["max_per_prompt"]):
-            asset_id = asset.get("id")
-            if not asset_id or asset_id in seen or asset_id in excluded_ids or asset.get("type") != "IMAGE":
-                continue
-            if asset.get("isArchived") or asset.get("isTrashed"):
-                continue
-            seen.add(asset_id)
-            candidates.append(asset)
+        # Page past assets used by earlier memories so the pool refills from
+        # the next-best matches instead of shrinking with every run.
+        found = 0
+        for page in range(1, MAX_SEARCH_PAGES + 1):
+            results = search(prompt, limit, page)
+            for asset in results:
+                asset_id = asset.get("id")
+                if not asset_id or asset_id in seen or asset_id in excluded_ids or asset.get("type") != "IMAGE":
+                    continue
+                if asset.get("isArchived") or asset.get("isTrashed"):
+                    continue
+                seen.add(asset_id)
+                candidates.append(asset)
+                found += 1
+            if found >= limit or len(results) < limit:
+                break
     random.SystemRandom().shuffle(candidates)
     return candidates[: theme["asset_count"]]
 
@@ -188,7 +204,7 @@ def tag_generated_asset(asset_id, tag_ids):
 def create_manifest(slug, theme):
     assets = choose_assets(theme, used_asset_ids())
     if len(assets) < 8:
-        raise RuntimeError(
+        raise NotEnoughAssets(
             f"{theme['title']}: only found {len(assets)} unused usable images; "
             "the worker will not reuse a source asset from an earlier manifest"
         )
@@ -494,7 +510,17 @@ def main():
         if sum((bool(args.theme), args.all, args.random)) != 1:
             parser.error("generate requires exactly one of a theme, --all, or --random")
         if args.random:
-            selected = [random.SystemRandom().choice(list(themes))]
+            slugs = list(themes)
+            random.SystemRandom().shuffle(slugs)
+            for slug in slugs:
+                try:
+                    manifest_path = create_manifest(slug, themes[slug])
+                except NotEnoughAssets as error:
+                    print(f"immich-memories: {error}; trying another theme", file=sys.stderr)
+                    continue
+                render(manifest_path)
+                return
+            raise NotEnoughAssets("no theme has enough unused images")
         elif args.all:
             selected = themes.keys()
         else:

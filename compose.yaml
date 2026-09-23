@@ -1,6 +1,6 @@
 services:
   immich-memories:
-    image: immich-memories-cpu:2026.09.19-5
+    image: immich-memories-cpu:2026.09.19-6
     build:
       context: .
       dockerfile: Dockerfile

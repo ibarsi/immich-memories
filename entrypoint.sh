@@ -24,6 +24,8 @@ while true; do
       printf '%s\n' "$now_stamp" > "$last_run_file"
       last_run="$now_stamp"
     else
+      # Not persisted, so a restart still retries, but no second attempt this minute.
+      last_run="$now_stamp"
       echo "immich-memories: scheduled generation failed; it will retry tomorrow"
     fi
   fi

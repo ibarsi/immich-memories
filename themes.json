@@ -1,7 +1,7 @@
 {
   "golden-hour": {
     "title": "Golden Hour",
-    "prompts": ["golden hour", "sunset", "warm light"],
+    "prompts": ["golden hour", "sunset", "sunrise", "warm light", "dusk"],
     "max_per_prompt": 16,
     "asset_count": 30,
     "seconds_per_asset": 4
