@@ -16,6 +16,7 @@ services:
       TZ: America/Toronto
       IMMICH_URL: http://192.168.0.39:2283/api
       IMMICH_MEMORIES_API_KEY: ${IMMICH_MEMORIES_API_KEY:?set in .env}
+      IMMICH_MEMORIES_SCHEDULE_WEEKDAY: "7" # 1=Mon … 7=Sun; empty = daily
       IMMICH_MEMORIES_SCHEDULE_HOUR: "02"
       IMMICH_MEMORIES_SCHEDULE_MINUTE: "00"
       IMMICH_MEMORIES_RUN_ON_START: "false"

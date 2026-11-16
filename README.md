@@ -10,6 +10,7 @@ Run a one-off generation with:
 docker compose --env-file .env run --rm --entrypoint python3 immich-memories /app/memories.py generate --all
 ```
 
-The long-running service generates one randomly chosen theme daily at 02:00
-in `TZ`. It records every selected source asset in `work/history/`, so a later
+The long-running service generates one randomly chosen theme every Sunday at
+02:00 in `TZ` (`IMMICH_MEMORIES_SCHEDULE_WEEKDAY`, 1=Mon … 7=Sun; leave empty
+for daily). It records every selected source asset in `work/history/`, so a later
 memory never reuses a source image from an earlier manifest.

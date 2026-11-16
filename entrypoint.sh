@@ -15,8 +15,10 @@ while true; do
   now_hour="$(date +%H)"
   now_minute="$(date +%M)"
   now_stamp="$(date +%F)"
+  now_weekday="$(date +%u)"
 
   if [ "${IMMICH_MEMORIES_API_KEY:-}" ] \
+    && { [ -z "${IMMICH_MEMORIES_SCHEDULE_WEEKDAY:-}" ] || [ "$now_weekday" = "$IMMICH_MEMORIES_SCHEDULE_WEEKDAY" ]; } \
     && [ "$now_hour" = "${IMMICH_MEMORIES_SCHEDULE_HOUR:-02}" ] \
     && [ "$now_minute" = "${IMMICH_MEMORIES_SCHEDULE_MINUTE:-00}" ] \
     && [ "$last_run" != "$now_stamp" ]; then
@@ -26,7 +28,7 @@ while true; do
     else
       # Not persisted, so a restart still retries, but no second attempt this minute.
       last_run="$now_stamp"
-      echo "immich-memories: scheduled generation failed; it will retry tomorrow"
+      echo "immich-memories: scheduled generation failed; it will retry at the next scheduled time"
     fi
   fi
 
