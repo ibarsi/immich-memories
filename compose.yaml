@@ -4,7 +4,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      network: host
     container_name: omen_immich_memories
     user: "1000:1000"
     cpus: 6.0
