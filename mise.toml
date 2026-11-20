@@ -1,0 +1,7 @@
+[tasks.up]
+description = "Build the image and start the scheduler"
+run = "docker compose --env-file .env up -d --build"
+
+[tasks.down]
+description = "Stop and remove the scheduler"
+run = "docker compose --env-file .env down"
