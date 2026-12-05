@@ -1,5 +1,14 @@
+[tasks.setup]
+description = "Download the music tracks that are not in music/ yet"
+run = '''
+while read -r name url; do
+  [ -f "music/$name" ] || { echo "downloading $name"; curl -fsSL -o "music/$name.part" "$url" && mv "music/$name.part" "music/$name"; }
+done < music/tracks.txt
+'''
+
 [tasks.up]
 description = "Build the image and start the scheduler"
+depends = ["setup"]
 run = "docker compose --env-file .env up -d --build"
 
 [tasks.down]

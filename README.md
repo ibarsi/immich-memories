@@ -15,20 +15,22 @@ asset in `work/history/`, so a later memory never reuses a source image.
 
 - A running Immich server and an API key for it
 - Docker with Compose
-- [mise](https://mise.jdx.dev) (optional, for the `up` and `down` tasks)
+- [mise](https://mise.jdx.dev) (optional, for the `setup`, `up` and `down` tasks)
+- `curl`, to download the music
 
 ## Setup
 
 1. Copy `.env.example` to `.env`.
-2. Set `IMMICH_MEMORIES_API_KEY` in `.env`.
-3. Set `IMMICH_URL` and `TZ` in `compose.yaml`.
-4. Start the service:
+2. Set `IMMICH_URL`, `TZ` and `IMMICH_MEMORIES_API_KEY` in `.env`.
+3. Start the service:
 
 ```sh
 mise run up
 ```
 
-Run `mise run down` to stop it.
+The `up` task runs `mise run setup` first. That task downloads the tracks
+listed in `music/tracks.txt` and skips the files that exist. Run `mise run down`
+to stop the service.
 
 ## Schedule
 
@@ -64,7 +66,7 @@ docker compose --env-file .env run --rm --entrypoint python3 immich-memories /ap
 | `memories.py` | Selection, rendering and upload |
 | `themes.json` | Theme names and search prompts |
 | `entrypoint.sh` | Scheduler loop |
-| `music/` | Background tracks. See `music/LICENSES.md`. |
+| `music/` | Background tracks. `mise run setup` downloads them. See `music/LICENSES.md`. |
 | `work/` | Render output and history. Git ignores it. |
 
 ## Development

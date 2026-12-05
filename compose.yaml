@@ -12,8 +12,8 @@ services:
     mem_reservation: 1g
     memswap_limit: 8g
     environment:
-      TZ: America/Toronto
-      IMMICH_URL: http://192.168.0.39:2283/api
+      TZ: ${TZ:?set in .env}
+      IMMICH_URL: ${IMMICH_URL:?set in .env}
       IMMICH_MEMORIES_API_KEY: ${IMMICH_MEMORIES_API_KEY:?set in .env}
       IMMICH_MEMORIES_SCHEDULE_WEEKDAY: "7" # 1=Mon … 7=Sun; empty = daily
       IMMICH_MEMORIES_SCHEDULE_HOUR: "02"
