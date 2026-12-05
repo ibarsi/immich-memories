@@ -1,9 +1,28 @@
 """Checks for prune_live_photos.py. Run: python3 test_prune_live_photos.py"""
 
 import builtins
+from datetime import UTC, datetime
 
 import prune_live_photos as p
-from prune_live_photos import classify, fetch_assets, main, prune, resolve_missing, trash, unlink
+from prune_live_photos import classify, fetch_assets, main, prune, resolve_missing, split_recent, trash, unlink
+
+
+def test_split_recent_holds_back_orphans_uploaded_in_the_last_day():
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    old = {"id": "v1", "createdAt": "2026-12-04T11:59:59.000Z"}
+    new = {"id": "v2", "createdAt": "2026-12-04T12:00:01.000Z"}
+    assert split_recent([old, new], now) == ([old], [new])
+
+
+def test_main_include_orphans_skips_recent_orphans():
+    calls = record_changes()
+    assets = {"IMAGE": [],
+              "VIDEO": [{"id": "old", "originalFileName": "a.mov", "visibility": "hidden", "createdAt": "2020-01-01T00:00:00.000Z"},
+                        {"id": "new", "originalFileName": "b.mov", "visibility": "hidden", "createdAt": datetime.now(UTC).isoformat()}]}
+    p.fetch_assets = lambda asset_type: assets[asset_type]
+    builtins.input = lambda prompt: "yes"
+    assert main(["--include-orphans"]) == 0
+    assert calls == [("trash", ["old"])]
 
 
 def fake_json_request(responses, calls):

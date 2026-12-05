@@ -78,7 +78,9 @@ the images. It runs on the host and reads `.env`.
    ```
 
 3. To also trash the hidden videos that no image links to, add
-   `--include-orphans`.
+   `--include-orphans`. The task skips orphans uploaded less than 24 hours
+   ago and lists them. A Live Photo's video can upload before its image, so a
+   new orphan can still get its link.
 
 The task finds a motion video only through the image's `livePhotoVideoId`
 link. It does not match file names, because `IMG_####` names repeat across
