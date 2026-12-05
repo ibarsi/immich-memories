@@ -21,3 +21,6 @@ venv/
 
 # Music is downloaded by `mise run setup`
 music/*.mp3
+
+# Agents
+.claude
