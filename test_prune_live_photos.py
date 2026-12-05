@@ -1,7 +1,9 @@
 """Checks for prune_live_photos.py. Run: python3 test_prune_live_photos.py"""
 
+import builtins
+
 import prune_live_photos as p
-from prune_live_photos import classify, fetch_assets, resolve_missing
+from prune_live_photos import classify, fetch_assets, main, prune, resolve_missing, trash
 
 
 def fake_json_request(responses, calls):
@@ -9,6 +11,20 @@ def fake_json_request(responses, calls):
         calls.append((path, method, payload))
         return responses(path, payload)
     return fake
+
+
+def record_changes(fail_on_trash_call=None):
+    """Replace trash() and unlink() with recorders. Return the shared list of calls."""
+    calls = []
+
+    def fake_trash(ids):
+        if sum(call[0] == "trash" for call in calls) + 1 == fail_on_trash_call:
+            raise RuntimeError("Immich DELETE /assets returned 403")
+        calls.append(("trash", ids))
+
+    p.trash = fake_trash
+    p.unlink = lambda image_id: calls.append(("unlink", image_id))
+    return calls
 
 
 def test_classify_linked_pair():
@@ -45,10 +61,69 @@ def test_resolve_missing_splits_trashed_and_unknown():
     assert resolve_missing(["v1", "v2"]) == ({"v1"}, {"v2"})
 
 
+def test_prune_trashes_then_unlinks_in_batches():
+    calls = record_changes()
+    links = {f"v{n}": [{"id": f"i{n}"}] for n in range(150)}
+    prune(links, set(), set())
+    assert calls[0] == ("trash", [f"v{n}" for n in range(100)])
+    assert calls[1:101] == [("unlink", f"i{n}") for n in range(100)]
+    assert calls[101] == ("trash", [f"v{n}" for n in range(100, 150)])
+    assert len(calls) == 152
+
+
+def test_prune_already_trashed_only_unlinks():
+    calls = record_changes()
+    prune({"v1": [{"id": "i1"}]}, {"v1"}, set())
+    assert calls == [("unlink", "i1")]
+
+
+def test_prune_skips_unknown_missing_video():
+    calls = record_changes()
+    prune({"v1": [{"id": "i1"}]}, set(), {"v1"})
+    assert calls == []
+
+
+def test_prune_shared_video_trashed_once():
+    calls = record_changes()
+    prune({"v1": [{"id": "i1"}, {"id": "i2"}]}, set(), set())
+    assert calls == [("trash", ["v1"]), ("unlink", "i1"), ("unlink", "i2")]
+
+
+def test_prune_stops_before_unlink_when_trash_fails():
+    calls = record_changes(fail_on_trash_call=2)
+    links = {f"v{n}": [{"id": f"i{n}"}] for n in range(150)}
+    try:
+        prune(links, set(), set())
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("prune() must raise when trash() fails")
+    assert not any(call == ("unlink", f"i{n}") for call in calls for n in range(100, 150))
+
+
+def test_main_aborts_without_yes():
+    calls = record_changes()
+    assets = {"IMAGE": [{"id": "i1", "originalFileName": "a.heic", "livePhotoVideoId": "v1"}],
+              "VIDEO": [{"id": "v1", "originalFileName": "a.mov", "visibility": "hidden"}]}
+    p.fetch_assets = lambda asset_type: assets[asset_type]
+    builtins.input = lambda prompt: "y"
+    assert main([]) == 1 and calls == []
+
+
+def test_trash_sends_force_false():
+    recorded = []
+    p.json_request = fake_json_request(lambda path, payload: None, recorded)
+    trash(["v1"])
+    assert recorded == [("/assets", "DELETE", {"ids": ["v1"], "force": False})]
+
+
 if __name__ == "__main__":
-    real_json_request = p.json_request
+    patched = {name: getattr(p, name) for name in ("json_request", "fetch_assets", "trash", "unlink")}
+    real_input = builtins.input
     for name, test in list(globals().items()):
         if name.startswith("test_"):
             test()
-            p.json_request = real_json_request
+            for attr, value in patched.items():
+                setattr(p, attr, value)
+            builtins.input = real_input
     print("ok")

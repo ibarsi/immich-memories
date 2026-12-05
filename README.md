@@ -59,11 +59,44 @@ docker compose --env-file .env run --rm --entrypoint python3 immich-memories /ap
 - `generate [theme] [--all] [--random]`: select, render and upload.
 - `render <manifest>`: render a reviewed manifest.
 
+## Prune Live Photo videos
+
+An Apple Live Photo uploads as a still image and a short motion video. The
+`prune-live-photos` task moves the motion videos to the Immich trash and keeps
+the images. It runs on the host and reads `.env`.
+
+1. List the videos. This changes nothing:
+
+   ```sh
+   mise run prune-live-photos -- --dry-run
+   ```
+
+2. Move the linked videos to the trash. Type `yes` at the prompt:
+
+   ```sh
+   mise run prune-live-photos
+   ```
+
+3. To also trash the hidden videos that no image links to, add
+   `--include-orphans`.
+
+The task finds a motion video only through the image's `livePhotoVideoId`
+link. It does not match file names, because `IMG_####` names repeat across
+years. For each batch of 100, it trashes the videos and then removes the
+links. If a run stops, run it again. It finds the images that still have a
+link and finishes the work.
+
+The dry run needs the `asset.read` scope on the API key. The real run also
+needs `asset.update` and `asset.delete`. Immich keeps trashed assets for the
+number of days in its trash setting.
+
 ## Files
 
 | Path | Purpose |
 | --- | --- |
 | `memories.py` | Selection, rendering and upload |
+| `immich.py` | Shared Immich API helpers |
+| `prune_live_photos.py` | The `prune-live-photos` task |
 | `themes.json` | Theme names and search prompts |
 | `entrypoint.sh` | Scheduler loop |
 | `music/` | Background tracks. `mise run setup` downloads them. See `music/LICENSES.md`. |
@@ -75,6 +108,8 @@ docker compose --env-file .env run --rm --entrypoint python3 immich-memories /ap
 
 Install the secret scan hook once with `pre-commit install`. It needs `gitleaks`
 and `pre-commit`. The same scan runs in GitHub Actions.
+
+Run the checks for `prune_live_photos.py` with `python3 test_prune_live_photos.py`.
 
 ### Releases
 

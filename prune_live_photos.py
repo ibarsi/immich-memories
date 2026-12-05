@@ -10,6 +10,8 @@ import sys
 
 from immich import json_request
 
+BATCH_SIZE = 100
+
 
 def fetch_assets(asset_type):
     assets, page = [], 1
@@ -39,6 +41,37 @@ def resolve_missing(video_ids):
         else:
             unknown.add(video_id)
     return trashed, unknown
+
+
+def trash(video_ids):
+    json_request("/assets", method="DELETE", payload={"ids": video_ids, "force": False})
+
+
+def unlink(image_id):
+    json_request(f"/assets/{image_id}", method="PUT", payload={"livePhotoVideoId": None})
+
+
+def prune(links, trashed, unknown, batch_size=BATCH_SIZE):
+    """Trash each batch of videos, then unlink their images.
+
+    The link changes last, so a run that stops leaves images that still link to
+    their video. The next run finds them again and finishes the work.
+    """
+    video_ids = [video_id for video_id in links if video_id not in unknown]
+    for start in range(0, len(video_ids), batch_size):
+        batch = video_ids[start:start + batch_size]
+        to_trash = [video_id for video_id in batch if video_id not in trashed]
+        if to_trash:
+            trash(to_trash)
+        for video_id in batch:
+            for image in links[video_id]:
+                unlink(image["id"])
+        print(f"  {start + len(batch)}/{len(video_ids)} done")
+
+
+def trash_orphans(orphans, batch_size=BATCH_SIZE):
+    for start in range(0, len(orphans), batch_size):
+        trash([video["id"] for video in orphans[start:start + batch_size]])
 
 
 def print_report(links, orphans, videos_by_id, trashed, unknown):
@@ -72,8 +105,16 @@ def main(argv=None):
     print_report(links, orphans, videos_by_id, trashed, unknown)
     if args.dry_run:
         return 0
-    print("real run not implemented", file=sys.stderr)
-    return 1
+
+    count = len(links) - len(trashed) - len(unknown) + (len(orphans) if args.include_orphans else 0)
+    if input(f"\nType yes to move {count} videos to the Immich trash: ").strip() != "yes":
+        print("aborted")
+        return 1
+    prune(links, trashed, unknown)
+    if args.include_orphans:
+        trash_orphans(orphans)
+    print("done")
+    return 0
 
 
 if __name__ == "__main__":
