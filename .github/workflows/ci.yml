@@ -17,14 +17,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 -I -m unittest discover -s tools
 
-  # The Dockerfile hand-maintains its COPY list. Adding a source file without
-  # adding it there breaks the image, and nothing else would notice until a
-  # release failed.
+  # The Dockerfile hand-maintains its COPY list. A build alone does not notice a
+  # missing file, so the import step fails the job if memories.py needs a file
+  # that the image does not contain.
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build -t immich-memories:ci .
+      - run: docker run --rm --entrypoint python3 immich-memories:ci -c "import memories"
 
   pr-title:
     if: github.event_name == 'pull_request'

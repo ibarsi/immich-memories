@@ -15,8 +15,10 @@ Releases are cut from commit subjects on `main`. A push to `main` runs `.github/
 - The latest `v*` git tag is the version. No file holds it. Do not edit `CHANGELOG.md` by hand. `cut-release.yml` owns it.
 - Reaching `1.0.0` is a deliberate `v1.0.0` tag, never a side effect of a breaking commit.
 - `compose.yaml` pulls `ghcr.io/ibarsi/immich-memories:${IMMICH_MEMORIES_VERSION:-latest}`. Do not add a `build:` key. Test a Dockerfile change with `mise build`.
-- The Dockerfile `COPY` list is hand-maintained. A new file the worker needs has to be added there. `tools/` stays out of the image. It runs only on the maintainer's machine and in GitHub Actions.
+- The Dockerfile `COPY` list is hand-maintained. A new file the worker needs has to be added there. The `image` job in `ci.yml` imports `memories` in the built image and fails if a file is missing. `tools/` stays out of the image. It runs only on the maintainer's machine and in GitHub Actions.
 - Do not bump an image tag by hand. The old date-tag rule no longer applies.
+- After a release, deploy with `mise run up`. It pulls `latest`. `mise run up <version>` runs one version.
+- If `release.yml` fails after the tag exists, re-run the job. Never move or delete a `v*` tag: the `release tags` ruleset blocks it.
 
 ## What must stay true
 
