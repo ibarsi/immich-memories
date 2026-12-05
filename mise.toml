@@ -31,3 +31,8 @@ run = "python3 tools/release.py --dry-run"
 [tasks.down]
 description = "Stop and remove the scheduler"
 run = "docker compose --env-file .env down"
+
+[tasks.prune-live-photos]
+description = "Move Live Photo motion videos to the Immich trash (use --dry-run first)"
+raw = true
+run = "set -a; . ./.env; set +a; python3 prune_live_photos.py"
