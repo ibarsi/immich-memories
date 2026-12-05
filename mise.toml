@@ -7,9 +7,26 @@ done < music/tracks.txt
 '''
 
 [tasks.up]
-description = "Build the image and start the scheduler"
+description = "Pull the released image (latest, or the given version) and start the scheduler"
 depends = ["setup"]
-run = "docker compose --env-file .env up -d --build"
+usage = 'arg "[version]" help="Version to run, e.g. 0.2.0. Overrides IMMICH_MEMORIES_VERSION in .env"'
+run = """
+# Export only when given: an empty export would hide the pin in .env.
+[ -n "$usage_version" ] && export IMMICH_MEMORIES_VERSION="$usage_version"
+docker compose --env-file .env pull && docker compose --env-file .env up -d
+"""
+
+[tasks.build]
+description = "Build the container image locally, to test Dockerfile changes"
+run = "docker build -t immich-memories:dev ."
+
+[tasks.test]
+description = "Run the release script tests"
+run = "python3 -I -m unittest discover -s tools"
+
+[tasks."release:preview"]
+description = "Show the version and changelog the next merge to main would publish"
+run = "python3 tools/release.py --dry-run"
 
 [tasks.down]
 description = "Stop and remove the scheduler"

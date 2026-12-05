@@ -1,0 +1,39 @@
+name: CI
+
+# pull_request, never pull_request_target: the repo is public, and
+# pull_request_target would run a fork's code with a writable token.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 -I -m unittest discover -s tools
+
+  # The Dockerfile hand-maintains its COPY list. Adding a source file without
+  # adding it there breaks the image, and nothing else would notice until a
+  # release failed.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -t immich-memories:ci .
+
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The title goes through env, never through ${{ }} interpolation into the
+      # script: a PR titled with shell metacharacters would otherwise execute
+      # on the runner.
+      - run: python3 tools/release.py --check-title "$PR_TITLE"
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
