@@ -71,6 +71,9 @@ docker compose --env-file .env run --rm --entrypoint python3 immich-memories /ap
 
 ## Development
 
+Install the secret scan hook once with `pre-commit install`. It needs `gitleaks`
+and `pre-commit`. The same scan runs in GitHub Actions.
+
 `compose.yaml` pins the image tag. If you change `memories.py`, `themes.json`,
 `entrypoint.sh` or the `Dockerfile`, bump the tag in the same commit. See
 `AGENTS.md`.
