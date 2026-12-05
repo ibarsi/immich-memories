@@ -6,7 +6,7 @@ RUN apt-get update \
     && useradd --create-home --uid 1000 memories
 
 WORKDIR /app
-COPY memories.py themes.json entrypoint.sh ./
+COPY memories.py immich.py themes.json entrypoint.sh ./
 RUN chmod 0755 /app/entrypoint.sh /app/memories.py
 
 USER memories
