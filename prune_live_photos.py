@@ -8,7 +8,7 @@ Photo motion video. File names are not used: IMG_#### names repeat across years.
 import argparse
 import sys
 
-from immich import json_request
+from immich import json_request, request
 
 BATCH_SIZE = 100
 
@@ -43,12 +43,13 @@ def resolve_missing(video_ids):
     return trashed, unknown
 
 
+# trash() and unlink() ignore the response: DELETE /assets returns 204 with no body.
 def trash(video_ids):
-    json_request("/assets", method="DELETE", payload={"ids": video_ids, "force": False})
+    request("/assets", method="DELETE", payload={"ids": video_ids, "force": False})
 
 
 def unlink(image_id):
-    json_request(f"/assets/{image_id}", method="PUT", payload={"livePhotoVideoId": None})
+    request(f"/assets/{image_id}", method="PUT", payload={"livePhotoVideoId": None})
 
 
 def prune(links, trashed, unknown, batch_size=BATCH_SIZE):

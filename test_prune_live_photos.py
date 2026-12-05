@@ -3,7 +3,7 @@
 import builtins
 
 import prune_live_photos as p
-from prune_live_photos import classify, fetch_assets, main, prune, resolve_missing, trash
+from prune_live_photos import classify, fetch_assets, main, prune, resolve_missing, trash, unlink
 
 
 def fake_json_request(responses, calls):
@@ -110,15 +110,30 @@ def test_main_aborts_without_yes():
     assert main([]) == 1 and calls == []
 
 
-def test_trash_sends_force_false():
+def fake_empty_request(recorded):
+    """Immich answers DELETE /assets with 204 and an empty body."""
+    def fake(path, *, method="GET", payload=None, headers=None):
+        recorded.append((path, method, payload))
+        return b"", ""
+    return fake
+
+
+def test_trash_sends_force_false_and_accepts_empty_response():
     recorded = []
-    p.json_request = fake_json_request(lambda path, payload: None, recorded)
+    p.request = fake_empty_request(recorded)
     trash(["v1"])
     assert recorded == [("/assets", "DELETE", {"ids": ["v1"], "force": False})]
 
 
+def test_unlink_sets_link_to_null_and_accepts_empty_response():
+    recorded = []
+    p.request = fake_empty_request(recorded)
+    unlink("i1")
+    assert recorded == [("/assets/i1", "PUT", {"livePhotoVideoId": None})]
+
+
 if __name__ == "__main__":
-    patched = {name: getattr(p, name) for name in ("json_request", "fetch_assets", "trash", "unlink")}
+    patched = {name: getattr(p, name) for name in ("json_request", "request", "fetch_assets", "trash", "unlink")}
     real_input = builtins.input
     for name, test in list(globals().items()):
         if name.startswith("test_"):
