@@ -1,9 +1,10 @@
 services:
   immich-memories:
-    image: immich-memories-cpu:2026.11.19-1
-    build:
-      context: .
-      dockerfile: Dockerfile
+    # A released artifact, not a local build. `build:` is deliberately absent:
+    # with both keys, `compose up --build` tags a local build as `latest` and
+    # shadows the registry image on that machine. Use `mise build` to test the
+    # image locally. Pin IMMICH_MEMORIES_VERSION in .env to roll back.
+    image: ghcr.io/ibarsi/immich-memories:${IMMICH_MEMORIES_VERSION:-latest}
     container_name: omen_immich_memories
     user: "1000:1000"
     cpus: 6.0

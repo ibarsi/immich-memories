@@ -1,0 +1,32 @@
+name: Cut release
+
+# A merge to main is the release. The tag push, made with the deploy key
+# rather than GITHUB_TOKEN, is what starts the image build and GitHub Release.
+# A token push would not start that workflow.
+on:
+  push:
+    branches: [main]
+
+# Queued, not cancelled: the run that still matches origin/main does the cut.
+concurrency:
+  group: cut-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Commit the changelog and push the tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 tools/release.py --ci

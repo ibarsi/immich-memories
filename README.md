@@ -68,12 +68,28 @@ docker compose --env-file .env run --rm --entrypoint python3 immich-memories /ap
 | `entrypoint.sh` | Scheduler loop |
 | `music/` | Background tracks. `mise run setup` downloads them. See `music/LICENSES.md`. |
 | `work/` | Render output and history. Git ignores it. |
+| `tools/` | Release script and its tests. The image does not contain them. |
+| `CHANGELOG.md` | Written by the release workflow. Do not edit it by hand. |
 
 ## Development
 
 Install the secret scan hook once with `pre-commit install`. It needs `gitleaks`
 and `pre-commit`. The same scan runs in GitHub Actions.
 
-`compose.yaml` pins the image tag. If you change `memories.py`, `themes.json`,
-`entrypoint.sh` or the `Dockerfile`, bump the tag in the same commit. See
-`AGENTS.md`.
+### Releases
+
+Versions are `0.x` and come from [conventional commits](https://www.conventionalcommits.org). `fix:` is a patch, `feat:` is a minor, and while the project is pre-1.0 a breaking change (`feat!:` or a `BREAKING CHANGE:` footer) is also a minor. Reaching `1.0.0` is a deliberate decision: tag `v1.0.0` by hand.
+
+Pull requests are squash-merged, so the pull request title becomes the commit message, and it has to be a conventional commit. CI rejects titles that are not.
+
+Merging to `main` cuts a release when the new commits include a `feat`, a `fix`, or a breaking change. The workflow writes `CHANGELOG.md`, tags, and pushes with the release deploy key. That tag builds the image at `ghcr.io/ibarsi/immich-memories` and opens the GitHub Release. A `docs` or `chore` merge publishes nothing. Follow the build with `gh run watch`.
+
+To deploy, run `mise run up`. It pulls `latest` and recreates the container. `mise run up 0.2.0` runs one version, and `IMMICH_MEMORIES_VERSION` in `.env` pins it. `mise release:preview` prints what the next merge would cut.
+
+If a release fails, find the failed step with `gh run list`.
+
+- If `cut-release` fails, no tag exists. Fix the cause and re-run the job with `gh run rerun <id>`. The next merge to `main` also retries.
+- If `release` fails after the tag exists, re-run that job. Do not move or delete the tag. The `release tags` ruleset blocks it.
+- A release is ready when the package page lists the version. The image build can still fail after the git tag exists.
+
+The first image is private. GitHub creates a new GHCR package as private. Make it public in the package settings, or run `docker login ghcr.io` on the host that runs `mise run up`.
